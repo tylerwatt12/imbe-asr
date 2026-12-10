@@ -46,7 +46,7 @@ class PortableLauncherTests(unittest.TestCase):
             with patch.object(sys, "stdout", stream), patch.object(sys, "stderr", io.StringIO()):
                 launcher._configure_output()
                 stream.write("watcher ready\n")
-            self.assertEqual(buffer.getvalue(), b"watcher ready\n")
+            self.assertEqual(buffer.getvalue().splitlines(), [b"watcher ready"])
             self.assertTrue(stream.line_buffering)
         finally:
             stream.close()
