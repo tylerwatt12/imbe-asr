@@ -67,7 +67,7 @@ class OnnxModel:
         input_names = [inp.name for inp in self.session.get_inputs()]
         feeds = {input_names[0]: x_np}
         if len(input_names) > 1:
-            feeds[input_names[1]] = lengths_np
+            feeds[input_names[1]] = np.asarray(lengths_np, dtype=np.int64)
         outputs = self.session.run(None, feeds)
         # outputs[0] = log_probs (model already applies F.log_softmax internally)
         log_probs = outputs[0]
