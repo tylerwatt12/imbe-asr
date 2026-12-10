@@ -44,6 +44,10 @@ def build_vocoder(native, library, system, work):
             raise RuntimeError("The Windows vocoder build currently requires x64 Python.")
         project = work / "vocoder-project"
         project.mkdir(parents=True, exist_ok=True)
+        # The legacy C typedefs define true/false as macros. Load their guarded
+        # declarations once, then use C++ keywords before MSVC's STL headers.
+        compatibility = project / "windows_compat.h"
+        compatibility.write_text('#include "typedef.h"\n#undef false\n#undef true\n', encoding="utf-8")
         (project / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.18)\n"
             "project(imbe_portable LANGUAGES CXX)\n"
@@ -54,6 +58,7 @@ def build_vocoder(native, library, system, work):
             "\n".join('  "%s"' % path.as_posix() for path in sources) + "\n)\n"
             'target_include_directories(imbe PRIVATE "%s")\n' % native.as_posix() +
             "target_compile_definitions(imbe PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)\n"
+            'target_compile_options(imbe PRIVATE "/FI%s")\n' % compatibility.as_posix() +
             'set_target_properties(imbe PROPERTIES PREFIX "" OUTPUT_NAME "libimbe" SUFFIX ".so")\n',
             encoding="utf-8")
         output = work / "vocoder-build"
