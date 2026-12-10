@@ -13,6 +13,7 @@ Usage:
     text = decoder.decode(log_probs)  # log_probs: (T, V) numpy array
 """
 
+import gc
 from typing import List, Optional
 
 import numpy as np
@@ -75,13 +76,22 @@ class BeamDecoder:
                 unigrams = [line.strip() for line in f if line.strip()]
             print("BeamDecoder: loaded %d unigrams" % len(unigrams))
 
-        self.decoder = build_ctcdecoder(
-            labels=labels,
-            kenlm_model_path=lm_path if lm_path else None,
-            unigrams=unigrams,
-            alpha=alpha,
-            beta=beta,
-        )
+        # The P25 vocabulary builds millions of live trie nodes. Repeated cyclic
+        # scans of that growing graph dominate startup; refcounting stays active.
+        gc_enabled = gc.isenabled()
+        if gc_enabled:
+            gc.disable()
+        try:
+            self.decoder = build_ctcdecoder(
+                labels=labels,
+                kenlm_model_path=lm_path if lm_path else None,
+                unigrams=unigrams,
+                alpha=alpha,
+                beta=beta,
+            )
+        finally:
+            if gc_enabled:
+                gc.enable()
 
         lm_info = "LM=%s" % lm_path if lm_path else "no LM"
         print("BeamDecoder: %s, alpha=%s, beta=%s, beam_width=%d" %
