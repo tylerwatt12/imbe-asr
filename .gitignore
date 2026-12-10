@@ -38,3 +38,9 @@ node_modules/
 
 # Task management
 .taskmaster/
+
+# Portable application builds (runtime, dependencies and model downloads)
+.portable-work/
+dist/
+build/
+models/

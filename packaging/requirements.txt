@@ -1,0 +1,14 @@
+# Python 3.11. Build in a dedicated environment on the target OS/architecture.
+pyinstaller==6.22.0
+torch
+numpy<2
+scipy
+onnxruntime
+huggingface_hub
+pyctcdecode
+kenlm
+fastapi
+uvicorn
+python-multipart
+safetensors
+httpx

@@ -30,6 +30,10 @@ python3 scripts/transcribe_base.py path/to/call.dvcf
 
 Models download automatically from Hugging Face on first run.
 
+For a portable application with its own Python runtime, native libraries and optional
+offline model files, see [portable builds](packaging/BUILD.md). The portable launcher
+supports file transcription, folder watching and the local HTTP server.
+
 ## The Problem
 
 P25 digital radio (law enforcement, fire, EMS) uses the IMBE vocoder -- a 4.4 kbps codec from the 90s. If you want to transcribe it, the standard approach is: decode IMBE -> reconstruct audio -> run Whisper or whatever.
