@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a one-folder application for the current macOS or Linux architecture."""
+"""Build a one-folder application for the current operating system and architecture."""
 
 import argparse
 import hashlib
@@ -34,6 +34,40 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def build_vocoder(native, library, system, work):
+    sources = sorted(native.glob("*.cc")) + [ROOT / "vocoder/imbe_capi.cpp"]
+    if system == "Windows":
+        # CMake locates the installed Visual Studio toolchain without requiring
+        # a developer command prompt. Keep the ctypes library name on every OS.
+        architecture = platform.machine().lower()
+        if architecture not in {"amd64", "x86_64"}:
+            raise RuntimeError("The Windows vocoder build currently requires x64 Python.")
+        project = work / "vocoder-project"
+        project.mkdir(parents=True, exist_ok=True)
+        (project / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.18)\n"
+            "project(imbe_portable LANGUAGES CXX)\n"
+            "set(CMAKE_CXX_STANDARD 11)\n"
+            "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n"
+            "set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)\n"
+            "add_library(imbe SHARED\n" +
+            "\n".join('  "%s"' % path.as_posix() for path in sources) + "\n)\n"
+            'target_include_directories(imbe PRIVATE "%s")\n' % native.as_posix() +
+            "target_compile_definitions(imbe PRIVATE _CRT_SECURE_NO_WARNINGS)\n"
+            'set_target_properties(imbe PROPERTIES PREFIX "" OUTPUT_NAME "libimbe" SUFFIX ".so")\n',
+            encoding="utf-8")
+        output = work / "vocoder-build"
+        run(["cmake", "-S", project, "-B", output, "-A", "x64"])
+        run(["cmake", "--build", output, "--config", "Release", "--parallel"])
+        shutil.copy2(output / "Release/libimbe.so", library)
+    else:
+        compiler = os.environ.get("CXX", "c++")
+        run([compiler, "-O2", "-fPIC", "-std=c++11", "-I" + str(native),
+             *(["-mmacosx-version-min=14.0"] if system == "Darwin" else []),
+             "-dynamiclib" if system == "Darwin" else "-shared",
+             "-o", library, *sources, "-lm"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vocoder-source", required=True, type=Path,
@@ -42,8 +76,8 @@ def main():
                         help="Include the four downloaded P25 ONNX/LM assets for offline use")
     args = parser.parse_args()
     system = platform.system()
-    if system not in ("Darwin", "Linux"):
-        parser.error("This build currently supports macOS and Linux; Windows needs a native vocoder build.")
+    if system not in ("Darwin", "Linux", "Windows"):
+        parser.error("This build supports macOS, Linux and Windows.")
     source = args.vocoder_source.expanduser().resolve()
     if git("rev-parse", "HEAD", cwd=source) != VOCODER_REVISION:
         parser.error("Use trunk-recorder revision %s" % VOCODER_REVISION)
@@ -60,16 +94,14 @@ def main():
 
     # Explicit native inputs avoid a host-specific sibling checkout or an unpinned download.
     library = ROOT / "vocoder/libimbe.so"
-    sources = sorted(native.glob("*.cc")) + [ROOT / "vocoder/imbe_capi.cpp"]
-    compiler = os.environ.get("CXX", "c++")
-    run([compiler, "-O2", "-fPIC", "-std=c++11", "-I" + str(native),
-         *(["-mmacosx-version-min=14.0"] if system == "Darwin" else []),
-         "-dynamiclib" if system == "Darwin" else "-shared",
-         "-o", library, *sources, "-lm"])
-
-    name = "imbe-asr-%s-%s" % ("macos" if system == "Darwin" else "linux", platform.machine())
     work = ROOT / ".portable-work/build"
     work.mkdir(parents=True, exist_ok=True)
+    build_vocoder(native, library, system, work)
+
+    os_name = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[system]
+    architecture = platform.machine().lower()
+    architecture = {"amd64": "x86_64", "aarch64": "arm64"}.get(architecture, architecture)
+    name = "imbe-asr-%s-%s" % (os_name, architecture)
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
          "--name", name, "--distpath", ROOT / "dist", "--workpath", work / "analysis",
          "--specpath", work, "--paths", ROOT,
@@ -81,7 +113,8 @@ def main():
          "--copy-metadata", "onnxruntime", "--copy-metadata", "huggingface_hub",
          ROOT / "packaging/launcher.py"])
     bundle = ROOT / "dist" / name
-    (bundle / name).rename(bundle / "imbe-asr")
+    executable_suffix = ".exe" if system == "Windows" else ""
+    (bundle / (name + executable_suffix)).rename(bundle / ("imbe-asr" + executable_suffix))
     shutil.copy2(ROOT / "packaging/README.txt", bundle / "README.txt")
 
     licenses = bundle / "third-party"
@@ -102,7 +135,8 @@ def main():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(origin, target)
     for filename in ("LICENSE.txt", "LICENSE"):
-        for parent in (Path(sys.base_prefix), Path(sys.base_prefix) / "lib/python3.11"):
+        for parent in (Path(sys.base_prefix), Path(sys.base_prefix) / "lib/python3.11",
+                       Path(sys.base_prefix) / "Lib"):
             candidate = parent / filename
             if candidate.is_file():
                 shutil.copy2(candidate, licenses / "CPython-LICENSE.txt")
@@ -156,6 +190,8 @@ def main():
         if output.exists():
             output.unlink()
         run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", bundle, output])
+    elif system == "Windows":
+        output = Path(shutil.make_archive(str(ROOT / "dist" / name), "zip", ROOT / "dist", name))
     else:
         output = Path(shutil.make_archive(str(ROOT / "dist" / name), "gztar", ROOT / "dist", name))
     Path(str(output) + ".sha256").write_text("%s  %s\n" % (sha256(output), output.name), encoding="utf-8")

@@ -16,9 +16,41 @@ SPEC = importlib.util.spec_from_file_location(
     "portable_launcher", Path(__file__).resolve().parents[1] / "packaging" / "launcher.py")
 launcher = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(launcher)
+SMOKE_SPEC = importlib.util.spec_from_file_location(
+    "portable_smoke", Path(__file__).resolve().parents[1] / "packaging" / "smoke.py")
+smoke = importlib.util.module_from_spec(SMOKE_SPEC)
+SMOKE_SPEC.loader.exec_module(smoke)
 
 
 class PortableLauncherTests(unittest.TestCase):
+    def test_smoke_reads_piped_output_before_child_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            process = smoke.CapturedProcess(
+                sys.executable,
+                ["-c", "import time; print('watcher ready', flush=True); time.sleep(10)"],
+                directory, dict(os.environ),
+            )
+            try:
+                process.until("watcher ready", timeout=5)
+                self.assertIsNone(process.process.poll())
+                self.assertIn("watcher ready", process.output)
+            finally:
+                process.close()
+            self.assertIsNotNone(process.process.poll())
+            self.assertFalse(process.reader.is_alive())
+
+    def test_redirected_output_flushes_complete_lines(self):
+        buffer = io.BytesIO()
+        stream = io.TextIOWrapper(buffer, encoding="utf-8")
+        try:
+            with patch.object(sys, "stdout", stream), patch.object(sys, "stderr", io.StringIO()):
+                launcher._configure_output()
+                stream.write("watcher ready\n")
+            self.assertEqual(buffer.getvalue(), b"watcher ready\n")
+            self.assertTrue(stream.line_buffering)
+        finally:
+            stream.close()
+
     def test_help_and_version_do_not_load_inference_dependencies(self):
         for arguments in (["--help"], ["--version"], ["transcribe", "--help"], ["serve", "--help"]):
             with self.subTest(arguments=arguments), patch.dict(sys.modules, {"torch": None, "numpy": None}):

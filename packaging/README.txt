@@ -4,6 +4,7 @@ IMBE-ASR portable bundle
 Extract the whole archive into a writable folder. Keep imbe-asr and its
 _internal folder together. Python does not need to be installed separately.
 This is a command-line application: open Terminal in the extracted folder.
+On Windows use PowerShell and .\imbe-asr.exe in place of ./imbe-asr below.
 The Apple Silicon build requires macOS 14 or later; see BUILD-INFO.json for
 the actual build/test platform.
 
@@ -49,5 +50,6 @@ More options:
   ./imbe-asr serve --help
 
 Source and model references:
+  https://github.com/tylerwatt12/imbe-asr/releases
   https://github.com/tylerwatt12/imbe-asr/tree/codex/sdrtrunk-mbe-input
   https://huggingface.co/trunk-reporter/imbe-asr-base-512d-p25

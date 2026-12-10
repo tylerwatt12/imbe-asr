@@ -16,25 +16,31 @@
 #include <cstdint>
 #include <cmath>
 
+#if defined(_WIN32)
+#define IMBE_API __declspec(dllexport)
+#else
+#define IMBE_API
+#endif
+
 extern "C" {
 
-void *imbe_create(void) {
+IMBE_API void *imbe_create(void) {
     return new imbe_vocoder();
 }
 
-void imbe_destroy(void *handle) {
+IMBE_API void imbe_destroy(void *handle) {
     delete static_cast<imbe_vocoder *>(handle);
 }
 
-void imbe_decode(void *handle, int16_t *frame_vector, int16_t *snd) {
+IMBE_API void imbe_decode(void *handle, int16_t *frame_vector, int16_t *snd) {
     static_cast<imbe_vocoder *>(handle)->imbe_decode(frame_vector, snd);
 }
 
-void imbe_encode(void *handle, int16_t *frame_vector, int16_t *snd) {
+IMBE_API void imbe_encode(void *handle, int16_t *frame_vector, int16_t *snd) {
     static_cast<imbe_vocoder *>(handle)->imbe_encode(frame_vector, snd);
 }
 
-void imbe_clear(void *handle) {
+IMBE_API void imbe_clear(void *handle) {
     static_cast<imbe_vocoder *>(handle)->clear();
 }
 
@@ -54,7 +60,7 @@ void imbe_clear(void *handle) {
  * Returns: b_vec[0] (pitch index, 0-207). Returns -1 if frame was invalid
  *          (b_vec[0] out of range → frame repeat occurred).
  */
-int imbe_decode_params(void *handle, int16_t *frame_vector, int16_t *snd,
+IMBE_API int imbe_decode_params(void *handle, int16_t *frame_vector, int16_t *snd,
                        float *fund_freq_hz, int16_t *num_harms, int16_t *num_bands,
                        int16_t *v_uv, int16_t *sa) {
     imbe_vocoder *voc = static_cast<imbe_vocoder *>(handle);

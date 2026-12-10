@@ -5,11 +5,10 @@ native IMBE library, ONNX Runtime and KenLM decoder. It does not use the older T
 C executable. The output is a command-line application in one folder; no Python
 installation is needed on the destination computer.
 
-Build on the target operating system and processor. The initial build targets macOS
-Apple Silicon, with macOS 14 as the minimum required by the bundled dependencies.
-Execution is verified on the build Mac; older macOS releases need separate testing.
-The build script also has a Linux path, which needs separate native
-verification. Windows packaging is not implemented.
+Build on the target operating system and processor. The release workflow builds and
+tests Windows x64, Linux x64/ARM64, and macOS Intel/Apple Silicon. The macOS build
+requires macOS 14 or later. Native Windows ARM64 is unavailable because the current
+decoder requires NumPy 1.x, which has no Windows ARM64 wheel.
 
 ## Build
 
@@ -26,19 +25,30 @@ git -C .portable-work/trunk-recorder checkout --detach 1aac86c4885949ffa18c013c5
 .portable-work/venv/bin/python packaging/build.py --vocoder-source .portable-work/trunk-recorder --model-dir .portable-work/models/base-512d-p25
 ```
 
-For another platform, resolve `packaging/requirements.txt` in its own environment
-instead of using the macOS dependency lock. The vocoder checkout must be clean and at
+For another platform, install `packaging/requirements.txt` in its own environment
+instead of using the original macOS dependency lock. On Linux and Windows first
+install `torch==2.15.0` from `https://download.pytorch.org/whl/cpu` to use its CPU build.
+Windows additionally needs Visual Studio's C++ build tools and CMake. The vocoder checkout must be clean and at
 the pinned revision. Model downloads are needed once; omitting `--model-dir` from the
 build makes a smaller bundle that downloads models on first use.
 
 Outputs are under `dist/`. macOS uses a ZIP created by `ditto` to preserve native
-framework symlinks and executable permissions. Linux uses a tar.gz. Each contains
-`imbe-asr`, `_internal/`, instructions, dependency notices, corresponding application
+framework symlinks and executable permissions. Windows uses a ZIP; Linux uses a tar.gz. Each contains
+`imbe-asr` (`imbe-asr.exe` on Windows), `_internal/`, instructions, dependency notices, corresponding application
 and vocoder sources, build information, and checksums. Models are included when
 requested. The model files have their own checksums in the build information.
 
-macOS binaries receive PyInstaller's local ad-hoc signature. This process does not
-create a notarized installer, publish a release, or upload artifacts.
+macOS binaries receive PyInstaller's local ad-hoc signature. Windows executables
+are unsigned. The builder creates portable folders, not notarized or signed installers.
+
+## GitHub release qualification
+
+`.github/workflows/portable.yml` builds all five targets on native GitHub runners.
+It runs source tests, downloads one pinned model revision through
+`packaging/prepare_models.py`, builds and extracts the archive, and runs real-model
+offline smoke checks and checksum verification before retaining an artifact.
+The model assets are included in every release package. Review all five successful
+jobs before publishing their exact archives and checksums as a fork pre-release.
 
 ## Verify the actual archive
 

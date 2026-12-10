@@ -18,6 +18,15 @@ def default_model_directory():
     return bundle_directory() / "models" / "base-512d-p25"
 
 
+def _configure_output():
+    # Folder watchers are often launched with redirected output. Flush each
+    # completed line on every platform, including frozen Windows executables.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(line_buffering=True, write_through=True)
+
+
 def _model_options(parser):
     parser.add_argument(
         "--model-dir", type=lambda value: Path(value).expanduser().resolve(),
@@ -119,6 +128,7 @@ def _serve(args):
 
 
 def main(argv=None):
+    _configure_output()
     arguments = list(sys.argv[1:] if argv is None else argv)
     commands = {"transcribe", "serve", "download-model"}
     if arguments and arguments[0] not in commands | {"-h", "--help", "--version"}:

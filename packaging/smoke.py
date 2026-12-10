@@ -6,15 +6,15 @@ beside the executable; all child processes run with Hugging Face offline.
 """
 
 import argparse
-import errno
 import json
 import os
 from pathlib import Path
-import select
+import queue
 import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -56,7 +56,17 @@ def isolated_environment(work):
             env.pop(name, None)
     empty_path = work / "empty-bin"
     empty_path.mkdir()
-    env.update(PATH=str(empty_path), HF_HUB_OFFLINE="1",
+    paths = [empty_path]
+    if os.name == "nt":
+        # Windows system DLLs remain available without permitting an installed
+        # Python, virtual environment, compiler, or user Scripts directory.
+        system_root = env.get("SystemRoot") or env.get("SYSTEMROOT")
+        require(system_root, "SystemRoot is required for the Windows smoke check")
+        paths.append(Path(system_root) / "System32")
+    for path in paths:
+        require(not any((path / name).exists() for name in ("python", "python3", "python.exe", "python3.exe")),
+                "smoke-check PATH unexpectedly contains a Python executable: %s" % path)
+    env.update(PATH=os.pathsep.join(map(str, paths)), HF_HUB_OFFLINE="1",
                HF_HUB_DISABLE_TELEMETRY="1", HF_HOME=str(work / "unused-hf-cache"))
     return env
 
@@ -74,7 +84,7 @@ def stop(process):
 def run(executable, args, work, env, timeout):
     try:
         result = subprocess.run([str(executable), *args], cwd=work, env=env,
-                                text=True, stdout=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         output = exc.stdout or ""
@@ -156,31 +166,39 @@ def server_check(executable, work, env, timeout, call, stream, expected):
             stop(process)
 
 
-class Terminal:
-    """A PTY makes frozen Python output visible without PYTHONUNBUFFERED."""
+class CapturedProcess:
+    """Read launcher output through pipes on Windows, Linux, and macOS."""
 
     def __init__(self, executable, arguments, work, env):
-        import pty
-        self.master, slave = pty.openpty()
-        try:
-            self.process = subprocess.Popen([str(executable), *arguments], cwd=work,
-                                            env=env, stdin=subprocess.DEVNULL,
-                                            stdout=slave, stderr=slave)
-        except OSError:
-            os.close(self.master)
-            raise
-        finally:
-            os.close(slave)
+        self.process = subprocess.Popen([str(executable), *arguments], cwd=work,
+                                        env=env, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, encoding="utf-8", errors="replace", bufsize=1)
         self.output = ""
+        self.lines = queue.Queue()
+        self.reader = threading.Thread(target=self._read_output, daemon=True)
+        self.reader.start()
+
+    def _read_output(self):
+        try:
+            for line in self.process.stdout:
+                self.lines.put(line.replace("\r", ""))
+        finally:
+            self.process.stdout.close()
+            self.lines.put(None)
 
     def read(self, seconds):
-        readable, _, _ = select.select([self.master], [], [], max(0, seconds))
-        if readable:
+        try:
+            line = self.lines.get(timeout=max(0, seconds))
+        except queue.Empty:
+            return
+        while True:
+            if line is not None:
+                self.output += line
             try:
-                self.output += os.read(self.master, 65536).decode(errors="replace").replace("\r", "")
-            except OSError as exc:
-                if exc.errno != errno.EIO:
-                    raise
+                line = self.lines.get_nowait()
+            except queue.Empty:
+                return
 
     def until(self, text, timeout):
         deadline = time.monotonic() + timeout
@@ -191,13 +209,13 @@ class Terminal:
 
     def close(self):
         stop(self.process)
-        os.close(self.master)
+        self.reader.join(timeout=5)
 
 
 def watcher_check(executable, work, env, timeout, call, expected):
     watch = work / "watch with spaces"
     watch.mkdir()
-    terminal = Terminal(executable, ["transcribe", "--watch", str(watch)], work, env)
+    terminal = CapturedProcess(executable, ["transcribe", "--watch", str(watch)], work, env)
     deadline = time.monotonic() + timeout
     try:
         terminal.until("Watching ", remaining(deadline))

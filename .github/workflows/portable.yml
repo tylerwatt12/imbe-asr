@@ -1,0 +1,116 @@
+name: Portable binaries
+run-name: Portable binaries from ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/portable-bundle]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-15
+          - target: macos-x86_64
+            runner: macos-15-intel
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: windows-x86_64
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU PyTorch
+        if: runner.os != 'macOS'
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+      - name: Install build and runtime dependencies
+        run: python -m pip install -r packaging/requirements.txt
+      - name: Checkout pinned native vocoder sources
+        uses: actions/checkout@v4
+        with:
+          repository: TrunkRecorder/trunk-recorder
+          ref: 1aac86c4885949ffa18c013c5936836c98cd90ce
+          path: .portable-work/trunk-recorder
+          sparse-checkout: lib/op25_repeater/lib/imbe_vocoder
+      - name: Source regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Prepare pinned offline model assets
+        run: python packaging/prepare_models.py --model-dir .portable-work/models/base-512d-p25
+      - name: Build portable application and archive
+        run: python packaging/build.py --vocoder-source .portable-work/trunk-recorder --model-dir .portable-work/models/base-512d-p25
+      - name: Extract the actual archive into a new path
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, shutil, subprocess
+          root = pathlib.Path('dist')
+          target = os.environ['TARGET']
+          archive = next(p for p in root.iterdir() if p.name.startswith('imbe-asr-' + target + '.') and p.suffix != '.sha256')
+          destination = pathlib.Path('.portable-work/relocated bundle')
+          if target.startswith('macos-'):
+              subprocess.run(['ditto', '-x', '-k', str(archive), str(destination)], check=True)
+          else:
+              shutil.unpack_archive(str(archive), str(destination))
+          PY
+      - name: Real-model offline artifact smoke test
+        run: python packaging/smoke.py --bundle ".portable-work/relocated bundle/imbe-asr-${{ matrix.target }}" --report ".portable-work/reports/${{ matrix.target }}.json"
+      - name: Verify archive and extracted-file checksums
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib
+          def digest(path):
+              h = hashlib.sha256()
+              with path.open('rb') as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b''): h.update(chunk)
+              return h.hexdigest()
+          for path in pathlib.Path('dist').glob('*.sha256'):
+              expected, filename = path.read_text().strip().split('  ', 1)
+              assert digest(path.parent / filename) == expected, filename
+          root = next(pathlib.Path('.portable-work/relocated bundle').iterdir())
+          for line in (root / 'SHA256SUMS').read_text(encoding='utf-8').splitlines():
+              expected, filename = line.split('  ', 1)
+              assert digest(root / filename) == expected, filename
+          PY
+      - name: Save verified release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: imbe-asr-${{ matrix.target }}
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.sha256
+            .portable-work/reports/*.json
+      - name: Save failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.target }}
+          if-no-files-found: ignore
+          path: |
+            .portable-work/build/**/warn-*.txt
+            .portable-work/reports/*.json
