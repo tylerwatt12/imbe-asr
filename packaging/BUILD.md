@@ -49,6 +49,9 @@ It runs source tests, downloads one pinned model revision through
 offline smoke checks and checksum verification before retaining an artifact.
 The model assets are included in every release package. Review all five successful
 jobs before publishing their exact archives and checksums as a fork pre-release.
+The manual workflow accepts an exact `source_ref` so an already-qualified release
+commit can be built without changing it. Its `macos-arm64` target uses the macOS26
+runner image as an alternative when the normal macOS15 Apple Silicon pool is queued.
 
 ## Verify the actual archive
 
