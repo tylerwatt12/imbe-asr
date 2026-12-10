@@ -99,6 +99,7 @@ jobs:
           name: imbe-asr-${{ matrix.target }}
           compression-level: 0
           retention-days: 1
+          include-hidden-files: true
           if-no-files-found: error
           path: |
             dist/*.zip

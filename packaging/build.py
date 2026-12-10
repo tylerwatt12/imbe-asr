@@ -53,7 +53,7 @@ def build_vocoder(native, library, system, work):
             "add_library(imbe SHARED\n" +
             "\n".join('  "%s"' % path.as_posix() for path in sources) + "\n)\n"
             'target_include_directories(imbe PRIVATE "%s")\n' % native.as_posix() +
-            "target_compile_definitions(imbe PRIVATE _CRT_SECURE_NO_WARNINGS)\n"
+            "target_compile_definitions(imbe PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)\n"
             'set_target_properties(imbe PROPERTIES PREFIX "" OUTPUT_NAME "libimbe" SUFFIX ".so")\n',
             encoding="utf-8")
         output = work / "vocoder-build"
